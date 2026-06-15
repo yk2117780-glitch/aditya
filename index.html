@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Office Desk Booking</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <!-- Supabase CDN Link -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        .desk { transition: all 0.2s; }
+        .desk.booked { background-color: #ef4444; color: white; cursor: not-allowed; }
+        .desk.selected { background-color: #3b82f6; color: white; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen p-4 md:p-8">
+
+    <div class="max-w-4xl mx-auto bg-white p-6 rounded-xl shadow-md">
+        <h1 class="text-2xl font-bold text-gray-800 mb-6 text-center">🏢 Office Desk Registration</h1>
+
+        <!-- Date & Form Section -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Select Date</label>
+                <input type="date" id="bookingDate" class="w-full border rounded-lg p-2 focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Your Name</label>
+                <input type="text" id="userName" placeholder="John Doe" class="w-full border rounded-lg p-2 focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Employee ID</label>
+                <input type="text" id="empId" placeholder="EMP123" class="w-full border rounded-lg p-2 focus:ring-2 focus:ring-blue-500">
+            </div>
+        </div>
+
+        <!-- Seating Layout -->
+        <div class="mb-6">
+            <h2 class="text-lg font-semibold text-gray-700 mb-3">Select a Desk</h2>
+            <div id="layoutContainer" class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-3 bg-gray-50 p-4 rounded-lg border">
+                <!-- Desks will be generated here -->
+            </div>
+        </div>
+
+        <!-- Action Button -->
+        <button id="bookBtn" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-4 rounded-lg shadow disabled:opacity-50 transition" disabled>
+            Confirm Registration
+        </button>
+    </div>
+
+    <script>
+        // === SUPABASE CONFIGURATION ===
+        // Apne Supabase Dashboard se ye dono badlein
+        const SUPABASE_URL = "YOUR_SUPABASE_PROJECT_URL";
+        const SUPABASE_KEY = "YOUR_SUPABASE_ANON_KEY";
+        const supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        // Variables
+        const totalDesks = 24;
+        let selectedDeskId = null;
+        let bookedDesks = {}; // Format: { deskId: { name, empId } }
+
+        // DOM Elements
+        const dateInput = document.getElementById('bookingDate');
+        const nameInput = document.getElementById('userName');
+        const empIdInput = document.getElementById('empId');
+        const layoutContainer = document.getElementById('layoutContainer');
+        const bookBtn = document.getElementById('bookBtn');
+
+        // Set Today's Date as default
+        const today = new Date().toISOString().split('T')[0];
+        dateInput.value = today;
+        dateInput.min = today;
+
+        // Initialize Layout
+        function createLayout() {
+            layoutContainer.innerHTML = '';
+            for (let i = 1; i <= totalDesks; i++) {
+                const deskId = `D${i}`;
+                const deskEl = document.createElement('button');
+                deskEl.className = 'desk bg-white border border-gray-300 rounded-lg p-3 text-center font-medium text-gray-700 hover:border-blue-500 shadow-sm';
+                deskEl.innerText = deskId;
+                deskEl.dataset.id = deskId;
+                
+                deskEl.addEventListener('click', () => selectDesk(deskId));
+                layoutContainer.appendChild(deskEl);
+            }
+        }
+
+        // Fetch Bookings from Supabase
+        async function fetchBookings() {
+            const selectedDate = dateInput.value;
+            if (!selectedDate) return;
+
+            // Reset local state
+            bookedDesks = {};
+            selectedDeskId = null;
+            bookBtn.disabled = true;
+
+            // Fetch from Supabase
+            const { data, error } = await supabase
+                .from('bookings')
+                .select('*')
+                .eq('date', selectedDate);
+
+            if (error) {
+                console.error("Error fetching data:", error);
+                alert("Data load karne mein dikkat aayi!");
+                return;
+            }
+
+            // Map data to local object
+            data.forEach(b => {
+                bookedDesks[b.desk_id] = { name: b.name, emp_id: b.emp_id };
+            });
+
+            updateLayoutUI();
+        }
+
+        // Update UI based on data
+        function updateLayoutUI() {
+            const desks = document.querySelectorAll('.desk');
+            desks.forEach(desk => {
+                const id = desk.dataset.id;
+                desk.className = 'desk border rounded-lg p-3 text-center font-medium shadow-sm'; // Reset
+                
+                if (bookedDesks[id]) {
+                    desk.classList.add('booked');
+                    desk.title = `Booked by: ${bookedDesks[id].name} (${bookedDesks[id].emp_id})`;
+                    desk.disabled = true;
+                } else if (id === selectedDeskId) {
+                    desk.classList.add('selected');
+                    desk.disabled = false;
+                } else {
+                    desk.classList.add('bg-white', 'border-gray-300', 'text-gray-700', 'hover:border-blue-500');
+                    desk.disabled = false;
+                }
+            });
+            checkFormValidity();
+        }
+
+        // Handle Desk Selection
+        function selectDesk(deskId) {
+            if (bookedDesks[deskId]) return;
+            selectedDeskId = (selectedDeskId === deskId) ? null : deskId;
+            updateLayoutUI();
+        }
+
+        // Form Validation
+        function checkFormValidity() {
+            const isFormValid = dateInput.value && nameInput.value.trim() && empIdInput.value.trim() && selectedDeskId;
+            bookBtn.disabled = !isFormValid;
+        }
+
+        // Save Booking to Supabase
+        async function handleBooking() {
+            const date = dateInput.value;
+            const name = nameInput.value.trim();
+            const empId = empIdInput.value.trim();
+            const deskId = selectedDeskId;
+
+            if (!date || !name || !empId || !deskId) return;
+
+            bookBtn.disabled = true;
+            bookBtn.innerText = "Registering...";
+
+            // Double check real-time availability before saving
+            const { data: existing } = await supabase
+                .from('bookings')
+                .select('id')
+                .eq('date', date)
+                .eq('desk_id', deskId);
+
+            if (existing && existing.length > 0) {
+                alert("Oops! Yeh seat abhi abhi kisi aur ne book kar li.");
+                fetchBookings();
+                return;
+            }
+
+            // Insert into Supabase
+            const { error } = await supabase
+                .from('bookings')
+                .insert([{ date, desk_id: deskId, name, emp_id: empId }]);
+
+            if (error) {
+                alert("Booking fail ho gayi: " + error.message);
+            } else {
+                alert(`Badhaai ho! Desk ${deskId} aapke liye register ho gayi hai.`);
+                nameInput.value = '';
+                empIdInput.value = '';
+                fetchBookings(); // Refresh UI
+            }
+            bookBtn.innerText = "Confirm Registration";
+        }
+
+        // Event Listeners
+        dateInput.addEventListener('change', fetchBookings);
+        nameInput.addEventListener('input', checkFormValidity);
+        empIdInput.addEventListener('input', checkFormValidity);
+        bookBtn.addEventListener('click', handleBooking);
+
+        // Initial Load
+        createLayout();
+        fetchBookings();
+    </script>
+</body>
+</html>
